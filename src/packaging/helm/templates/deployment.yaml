@@ -1,0 +1,148 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-fastnetmon
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-fastnetmon
+
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-fastnetmon
+
+    spec:
+      automountServiceAccountToken: false
+
+      containers:
+        - name: fastnetmon
+          image: {{ printf "%s:%s" .Values.global.image.repository .Chart.AppVersion | quote }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              target=/etc/fastnetmon
+
+              if [ ! -f "$target/fastnetmon.conf" ]; then
+                cp /etc/fastnetmon.conf "$target/fastnetmon.conf"
+
+                sed -i \
+                  -e 's|/etc/networks_list|/etc/fastnetmon/networks_list|g' \
+                  -e 's|/etc/networks_whitelist|/etc/fastnetmon/networks_whitelist|g' \
+                  "$target/fastnetmon.conf"
+
+                {{- if .Values.gobgp.enabled }}
+                sed -i 's/^gobgp = off$/gobgp = on/' "$target/fastnetmon.conf"
+                {{- end }}
+              fi
+
+              touch "$target/networks_list" "$target/networks_whitelist"
+
+              exec /opt/fastnetmon-community/app/bin/fastnetmon --log_to_console \
+                --configuration_file "$target/fastnetmon.conf"
+
+          ports:
+            {{- if .Values.fastnetmon.ports.sflow.enabled }}
+            - name: sflow
+              containerPort: {{ .Values.fastnetmon.ports.sflow.port }}
+              protocol: UDP
+            {{- end }}
+
+            {{- if .Values.fastnetmon.ports.netflow.enabled }}
+            - name: netflow
+              containerPort: {{ .Values.fastnetmon.ports.netflow.port }}
+              protocol: UDP
+            {{- end }}
+
+          volumeMounts:
+            - name: config
+              mountPath: /etc/fastnetmon
+
+            - name: logs
+              mountPath: /var/log/fastnetmon_attacks
+
+        {{- if .Values.gobgp.enabled }}
+        - name: gobgp
+          image: {{ printf "%s:%s" .Values.global.image.repository .Chart.AppVersion | quote }}
+          imagePullPolicy: {{ .Values.global.image.pullPolicy }}
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              config=/etc/fastnetmon-gobgp/gobgpd.conf
+
+              if [ ! -f "$config" ]; then
+                cp /seeds/gobgpd.conf "$config"
+              fi
+
+              exec {{ .Values.gobgp.binary }} \
+                -f "$config" \
+                --api-hosts=127.0.0.1:50051
+
+          ports:
+            - name: gobgp-grpc
+              containerPort: 50051
+              protocol: TCP
+
+            {{- if .Values.gobgp.bgp.hostPort }}
+            - name: bgp
+              containerPort: 179
+              hostPort: {{ .Values.gobgp.bgp.hostPort }}
+              protocol: TCP
+            {{- end }}
+
+          readinessProbe:
+            exec:
+                command:
+                - /bin/sh
+                - -ec
+                - |
+                    /opt/fastnetmon-community/libraries/gobgp_3_12_0/gobgp \
+                    -u 127.0.0.1 -p 50051 global >/dev/null
+            periodSeconds: 5
+            timeoutSeconds: 3
+          #readinessProbe:
+          #  tcpSocket:
+          #    port: 50051
+          #  periodSeconds: 5
+          #  timeoutSeconds: 2
+
+          volumeMounts:
+            - name: gobgp-config
+              mountPath: /etc/fastnetmon-gobgp
+
+            - name: defaults
+              mountPath: /seeds
+              readOnly: true
+        {{- end }}
+
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-fastnetmon-config
+
+        - name: logs
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-fastnetmon-logs
+
+        {{- if .Values.gobgp.enabled }}
+        - name: gobgp-config
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-gobgp-conf
+
+        - name: defaults
+          configMap:
+            name: {{ .Release.Name }}-community-defaults
+        {{- end }}
