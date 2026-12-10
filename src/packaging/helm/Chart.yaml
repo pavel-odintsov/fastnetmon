@@ -1,0 +1,37 @@
+apiVersion: v2
+name: fastnetmon-community
+description: Helm chart for FastNetMon Community
+type: application
+icon: "https://fastnetmon.com/wp-content/uploads/2025/10/logo_FastNetMon.png"
+home: "https://github.com/pavel-odintsov/fastnetmon"
+sources:
+  - https://github.com/pavel-odintsov/fastnetmon/tree/master/src/packaging/helm/
+
+version: 0.1.0
+appVersion: "1.2.9"
+
+keywords:
+  - fastnetmon
+  - ddos
+  - ddos-protection
+  - network-monitoring
+  - netflow
+  - sflow
+  - ipfix
+  - bgp
+  - flowspec
+  - kubernetes
+
+annotations:
+  artifacthub.io/category: networking
+  artifacthub.io/license: Apache-2.0
+
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/pavel-odintsov/fastnetmon
+    - name: Support
+      url: https://github.com/pavel-odintsov/fastnetmon/issues
+
+  artifacthub.io/changes: |
+    - kind: added
+      description: Initial Helm chart release for FastNetMon Community
