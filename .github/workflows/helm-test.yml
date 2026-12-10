@@ -1,0 +1,88 @@
+name: Helm Community smoke test
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  helm_test:
+    runs-on: ubuntu-26.04
+
+    env:
+      CHART_DIR: src/packaging/helm
+      RELEASE: test
+      NAMESPACE: fastnetmon
+      NAMESPACE_GOBGP: fastnetmon-gobgp
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v5
+        with:
+          version: latest
+
+      - uses: helm/kind-action@v1.15.1
+
+      - name: Helm lint
+        run: |
+          helm version --short
+          helm lint "$CHART_DIR"
+          helm lint "$CHART_DIR" --set gobgp.enabled=true
+
+      - name: Install FastNetMon Community
+        run: |
+          helm upgrade --install "$RELEASE" "$CHART_DIR" \
+            -n "$NAMESPACE" --create-namespace \
+            --wait --timeout 10m
+
+      - name: Check FastNetMon
+        run: |
+          kubectl -n "$NAMESPACE" get pods,svc,pvc
+          kubectl -n "$NAMESPACE" rollout status \
+            deployment/"${RELEASE}-fastnetmon" --timeout=2m
+
+          kubectl -n "$NAMESPACE" exec \
+            deployment/"${RELEASE}-fastnetmon" -c fastnetmon -- \
+            test -f /etc/fastnetmon/fastnetmon.conf
+
+      - name: Install with GoBGP enabled
+        run: |
+          helm upgrade --install "$RELEASE" "$CHART_DIR" \
+            -n "$NAMESPACE_GOBGP" --create-namespace \
+            --set gobgp.enabled=true \
+            --set fastnetmon.ports.sflow.nodePort=30344 \
+            --wait --timeout 10m
+
+      - name: Check GoBGP
+        run: |
+          kubectl -n "$NAMESPACE_GOBGP" get pods,svc,pvc
+          kubectl -n "$NAMESPACE_GOBGP" rollout status \
+            deployment/"${RELEASE}-fastnetmon" --timeout=2m
+
+          kubectl -n "$NAMESPACE_GOBGP" exec \
+            deployment/"${RELEASE}-fastnetmon" -c gobgp -- \
+            /opt/fastnetmon-community/libraries/gobgp_3_12_0/gobgp \
+              -u 127.0.0.1 -p 50051 global
+
+          kubectl -n "$NAMESPACE_GOBGP" exec \
+            deployment/"${RELEASE}-fastnetmon" -c fastnetmon -- \
+            grep -q '^gobgp = on$' \
+              /etc/fastnetmon/fastnetmon.conf
+
+      - name: Diagnostics
+        if: failure()
+        run: |
+          for ns in "$NAMESPACE" "$NAMESPACE_GOBGP"; do
+            echo "=== Namespace: $ns ==="
+
+            kubectl -n "$ns" get pods,svc,pvc,deployments || true
+            kubectl -n "$ns" describe pods || true
+            kubectl -n "$ns" logs \
+              deployment/"${RELEASE}-fastnetmon" \
+              -c fastnetmon --tail=100 || true
+            kubectl -n "$ns" logs \
+              deployment/"${RELEASE}-fastnetmon" \
+              -c gobgp --tail=100 || true
+          done
