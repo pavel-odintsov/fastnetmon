@@ -1,0 +1,40 @@
+global:
+  image:
+    repository: ghcr.io/pavel-odintsov/fastnetmon-community
+    pullPolicy: IfNotPresent
+
+fastnetmon:
+  enabled: true
+
+  service:
+    type: NodePort
+
+  ports:
+    sflow:
+      enabled: true
+      port: 6343
+      nodePort: 30343
+
+    netflow:
+      enabled: false
+      port: 2055
+      nodePort: 30055
+
+  persistence:
+    storageClass: ""
+    config:
+      size: 128Mi
+    logs:
+      size: 1Gi
+
+gobgp:
+  enabled: false
+
+  binary: /opt/fastnetmon-community/libraries/gobgp_3_12_0/gobgpd
+
+  bgp:
+    hostPort: 0
+
+  persistence:
+    storageClass: ""
+    size: 128Mi

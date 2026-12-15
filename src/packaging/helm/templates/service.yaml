@@ -1,0 +1,23 @@
+{{- $serviceType := .Values.fastnetmon.service.type }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-fastnetmon
+spec:
+  type: {{ $serviceType }}
+
+  selector:
+    app: {{ .Release.Name }}-fastnetmon
+
+  ports:
+    {{- range $name, $config := .Values.fastnetmon.ports }}
+    {{- if $config.enabled }}
+    - name: {{ $name }}
+      port: {{ $config.port }}
+      targetPort: {{ $name }}
+      protocol: UDP
+      {{- if eq $serviceType "NodePort" }}
+      nodePort: {{ $config.nodePort }}
+      {{- end }}
+    {{- end }}
+    {{- end }}

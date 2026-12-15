@@ -1,0 +1,33 @@
+{{- range $name, $config := dict "config" .Values.fastnetmon.persistence.config "logs" .Values.fastnetmon.persistence.logs }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $.Release.Name }}-fastnetmon-{{ $name }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with $.Values.fastnetmon.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $config.size }}
+{{- end }}
+
+{{- if .Values.gobgp.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-gobgp-conf
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.gobgp.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.gobgp.persistence.size }}
+{{- end }}

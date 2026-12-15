@@ -1,0 +1,60 @@
+name: Publish Helm Community chart
+
+on:
+    push:
+        tags:
+            - "helm-v*"
+
+permissions:
+    contents: read
+
+jobs:
+    smoke_test:
+        uses: ./.github/workflows/helm-test.yml
+
+    publish_helm:
+        needs: smoke_test
+        runs-on: ubuntu-26.04
+
+        permissions:
+            contents: read
+            packages: write
+
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: azure/setup-helm@v5
+              with:
+                  version: latest
+
+            - name: Verify chart version
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  CHART_VERSION=$(helm show chart src/packaging/helm |
+                    awk '/^version:/ {print $2}')
+                  test "$TAG" = "helm-v${CHART_VERSION}" || {
+                    echo "Tag $TAG does not match Chart.yaml version $CHART_VERSION"
+                    exit 1
+                  }
+                  echo "CHART_VERSION=$CHART_VERSION" >> "$GITHUB_ENV"
+
+            - name: Lint and package
+              run: |
+                  helm lint src/packaging/helm
+                  helm package src/packaging/helm -d /tmp
+
+            - name: Login to GHCR
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  echo "$GH_TOKEN" | helm registry login ghcr.io \
+                    --username "${{ github.actor }}" \
+                    --password-stdin
+
+            - name: Publish
+              env:
+                  OWNER: ${{ github.repository_owner }}
+              run: |
+                  helm push "/tmp/fastnetmon-community-${CHART_VERSION}.tgz" \
+                    "oci://ghcr.io/${OWNER,,}/charts"
