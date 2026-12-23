@@ -259,41 +259,6 @@ std::string print_flow_tracking_for_ip(conntrack_main_struct_t& conntrack_elemen
     return buffer.str();
 }
 
-std::string print_subnet_ipv4_load() {
-    std::stringstream buffer;
-
-    attack_detection_threshold_type_t sorter_type;
-
-    if (sort_parameter == "packets") {
-        sorter_type = attack_detection_threshold_type_t::packets_per_second;
-    } else if (sort_parameter == "bytes") {
-        sorter_type = attack_detection_threshold_type_t::bytes_per_second;
-    } else if (sort_parameter == "flows") {
-        sorter_type = attack_detection_threshold_type_t::flows_per_second;
-    } else {
-        logger << log4cpp::Priority::INFO << "Unexpected sorter type: " << sort_parameter;
-        sorter_type = attack_detection_threshold_type_t::packets_per_second;
-    }
-
-    std::vector<std::pair<subnet_cidr_mask_t, subnet_counter_t>> vector_for_sort;
-
-    ipv4_network_counters.get_sorted_average_speed(vector_for_sort, sorter_type, attack_detection_direction_type_t::incoming);
-
-    for (auto itr = vector_for_sort.begin(); itr != vector_for_sort.end(); ++itr) {
-        subnet_counter_t* speed      = &itr->second;
-        std::string subnet_as_string = convert_subnet_to_string(itr->first);
-
-        buffer << std::setw(18) << std::left << subnet_as_string;
-
-        buffer << " "
-               << "pps in: " << std::setw(8) << speed->total.in_packets << " out: " << std::setw(8)
-               << speed->total.out_packets << " mbps in: " << std::setw(5) << convert_speed_to_mbps(speed->total.in_bytes)
-               << " out: " << std::setw(5) << convert_speed_to_mbps(speed->total.out_bytes) << "\n";
-    }
-
-    return buffer.str();
-}
-
 std::string print_ban_thresholds(ban_settings_t current_ban_settings) {
     std::stringstream output_buffer;
 
@@ -2046,10 +2011,9 @@ std::string draw_table_ipv4_hash(attack_detection_direction_type_t sort_directio
 
     unsigned int shift_for_sort = max_ips_in_list;
 
-    // Allocate vector with size which matches number of required elements
-    std::vector<std::pair<uint32_t, subnet_counter_t>> vector_for_sort(shift_for_sort);
+    std::vector<std::pair<uint32_t, subnet_counter_t>> vector_for_sort;
 
-    ipv4_host_counters.get_top_k_average_speed(vector_for_sort, sorter_type, sort_direction);
+    ipv4_host_counters.get_top_k_average_speed(vector_for_sort, shift_for_sort, sorter_type, sort_direction);
 
     for (const auto& item: vector_for_sort) {
         // When we do not have enough hosts in output vector we will keep all entries nil, filter out them
@@ -2103,11 +2067,10 @@ std::string draw_table_ipv6(attack_detection_direction_type_t sort_direction, at
 
     unsigned int shift_for_sort = max_ips_in_list;
 
-    // Allocate vector with size which matches number of required elements
-    std::vector<pair_of_map_for_ipv6_subnet_counters_elements_t> vector_for_sort(shift_for_sort);
+    std::vector<pair_of_map_for_ipv6_subnet_counters_elements_t> vector_for_sort;
 
     // This method handles all the locking and top-K selection internally
-    ipv6_host_counters.get_top_k_average_speed(vector_for_sort, sorter_type, sort_direction);
+    ipv6_host_counters.get_top_k_average_speed(vector_for_sort, shift_for_sort, sorter_type, sort_direction);
 
     // Sentinel for empty slots left by partial_sort_copy when we have fewer hosts than shift_for_sort
     const subnet_ipv6_cidr_mask_t empty_key{};
@@ -2307,18 +2270,15 @@ void process_ipv6_packet(simple_packet_t& current_packet) {
     __sync_fetch_and_add(&total_ipv6_packets, 1);
 #endif
 
-    {
-        std::lock_guard<std::mutex> lock_guard(ipv6_network_counters.counter_map_mutex);
 
+    if (current_packet.packet_direction == OUTGOING or current_packet.packet_direction == INCOMING) {
         // We will create keys for new subnet here on demand
-        subnet_counter_t* counter_ptr = &ipv6_network_counters.counter_map[ipv6_cidr_subnet];
-
         if (current_packet.packet_direction == OUTGOING) {
-            counter_ptr->total.out_packets += sampled_number_of_packets;
-            counter_ptr->total.out_bytes += sampled_number_of_bytes;
-        } else if (current_packet.packet_direction == INCOMING) {
-            counter_ptr->total.in_packets += sampled_number_of_packets;
-            counter_ptr->total.in_bytes += sampled_number_of_bytes;
+            ipv6_network_counters.increment_outgoing_counters_for_key(ipv6_cidr_subnet, current_packet,
+                                                                      sampled_number_of_packets, sampled_number_of_bytes);
+        } else if (current_packet.packet_direction == INCOMING) { 
+            ipv6_network_counters.increment_incoming_counters_for_key(ipv6_cidr_subnet, current_packet,
+                                                                      sampled_number_of_packets, sampled_number_of_bytes);
         }
     }
 
@@ -2454,15 +2414,13 @@ void process_packet(simple_packet_t& current_packet) {
     }
 
     if (current_packet.packet_direction == OUTGOING or current_packet.packet_direction == INCOMING) {
-        std::lock_guard<std::mutex> lock_guard(ipv4_network_counters.counter_map_mutex);
-
         // We will create keys for new subnet here on demand
-        subnet_counter_t& counters = ipv4_network_counters.counter_map[current_subnet];
-
         if (current_packet.packet_direction == OUTGOING) {
-            increment_outgoing_counters(counters, current_packet, sampled_number_of_packets, sampled_number_of_bytes);
-        } else if (current_packet.packet_direction == INCOMING) {
-            increment_incoming_counters(counters, current_packet, sampled_number_of_packets, sampled_number_of_bytes);
+            ipv4_network_counters.increment_outgoing_counters_for_key(current_subnet, current_packet,
+                                                                      sampled_number_of_packets, sampled_number_of_bytes);
+        } else if (current_packet.packet_direction == INCOMING) { 
+            ipv4_network_counters.increment_incoming_counters_for_key(current_subnet, current_packet,
+                                                                      sampled_number_of_packets, sampled_number_of_bytes);
         }
     }
 
@@ -3067,10 +3025,7 @@ void send_usage_data_to_reporting_server() {
 
         ssize_t hosts_hash_size_ipv6 = 0;
 
-        {
-            std::lock_guard<std::mutex> lock_guard(ipv6_host_counters.counter_map_mutex);
-            hosts_hash_size_ipv6 = ipv6_host_counters.average_speed_map.size();
-        }
+        hosts_hash_size_ipv6 = ipv6_host_counters.size();
 
         stats["hosts_hash_ipv6"] = hosts_hash_size_ipv6;
 

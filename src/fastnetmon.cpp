@@ -1250,15 +1250,15 @@ void subnet_vectors_allocator(prefix_t* prefix, void* data) {
 
         // We use big endian values as keys
         try {
-            ipv4_host_counters.average_speed_map[result_ip_as_big_endian] = zero_map_element;
-            ipv4_host_counters.counter_map[result_ip_as_big_endian] = zero_map_element;
+            ipv4_host_counters.counter_map[result_ip_as_big_endian].average_speed_counter = zero_map_element;
+            ipv4_host_counters.counter_map[result_ip_as_big_endian].traffic_counter = zero_map_element;
         } catch (std::bad_alloc& ba) {
             logger << log4cpp::Priority::ERROR << "Can't allocate memory for hash counters";
             exit(1);
         }
     }
 
-    logger << log4cpp::Priority::INFO << "Successfully allocated " << ipv4_host_counters.average_speed_map.size() << " counters";
+    logger << log4cpp::Priority::INFO << "Successfully allocated " << ipv4_host_counters.size() << " counters";
 }
 
 // Load flow spec based whitelist
