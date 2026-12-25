@@ -57,6 +57,7 @@ Features
 - Flow and packet export to Kafka in JSON and Protobuf format
 - Announce blocked IPs via BGP to routers with [ExaBGP](https://fastnetmon.com/docs/exabgp_integration/) or [GoBGP](https://fastnetmon.com/docs/gobgp-integration/) (recommended)
 - Announce blocked IPs through [rustbgpd](docs/rustbgpd_integration.md) gRPC API
+- Create BGP FlowSpec rules for attacks with [prefixd](docs/prefixd_integration.md) and the notify script
 - Full integration with [Clickhouse](https://github.com/pavel-odintsov/fastnetmon/blob/7f0ad9c6cd2db3856607aeed04b5e8125fad3124/src/fastnetmon.conf#L287) [InfluxDB](https://fastnetmon.com/docs/influxdb_integration/) and [Graphite](https://fastnetmon.com/docs/graphite_integration/)
 - [API](https://fastnetmon.com/docs/fastnetmon-community-api/)
 - [Redis](https://fastnetmon.com/docs/redis/) integration
